@@ -2,8 +2,10 @@ import streamlit as st
 import pandas as pd
 import joblib
 
-# Load the trained model
-model = joblib.load('fraud_detection_pipeline.pkl')
+# Load the trained model and optimized threshold
+artifact = joblib.load('fraud_detection_pipeline.pkl')
+model = artifact['model']
+threshold = artifact['threshold']
 
 st.title("Fraud Detection Prediction App")
 st.markdown("Enter transaction details to check for potential fraud.")
@@ -32,12 +34,13 @@ if st.button("Predict"):
             "⚠️ Sender new balance is higher than old balance — please double-check the input."
         )
 
-    # Prediction
-    prediction = model.predict(input_data)[0]
+    # Prediction using tuned threshold (not default 50%)
     probability = model.predict_proba(input_data)[0][1]
+    prediction = int(probability >= threshold)
 
     # Output
     st.write(f"Fraud probability: **{probability:.2%}**")
+    st.caption(f"Decision threshold: {threshold:.2%}")
 
     if prediction == 1:
         st.error("🚨 This transaction is flagged as POTENTIAL FRAUD.")

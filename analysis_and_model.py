@@ -3,7 +3,7 @@ import numpy as np
 import joblib
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler, OneHotEncoder
-from sklearn.linear_model import LogisticRegression
+from xgboost import XGBClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.compose import ColumnTransformer
 
@@ -30,13 +30,43 @@ preprocessor = ColumnTransformer(
         ('cat', OneHotEncoder(drop='first'), categorical_features)
     ])
 
-# Create Pipeline with Balanced Class Weight 
+# Calculate class imbalance ratio for XGBoost
+neg_count = (y_train == 0).sum()
+pos_count = (y_train == 1).sum()
+scale_ratio = neg_count / pos_count
+
+# Create Pipeline with XGBoost (scale_pos_weight handles class imbalance)
 pipeline = Pipeline(steps=[
     ('preprocessor', preprocessor),
-    ('classifier', LogisticRegression(class_weight='balanced', max_iter=1000))
+    ('classifier', XGBClassifier(
+        scale_pos_weight=scale_ratio,
+        n_estimators=100,
+        max_depth=6,
+        learning_rate=0.1,
+        eval_metric='logloss',
+        random_state=42
+    ))
 ])
 
-# Train and Export
+# Train
 pipeline.fit(X_train, y_train)
-joblib.dump(pipeline, 'fraud_detection_pipeline.pkl')
-print("Model trained and saved as fraud_detection_pipeline.pkl")
+
+# --- Threshold Tuning via Precision-Recall Curve ---
+from sklearn.metrics import precision_recall_curve
+
+y_probs = pipeline.predict_proba(X_test)[:, 1]
+precisions, recalls, thresholds = precision_recall_curve(y_test, y_probs)
+
+# Find threshold that catches at least 80% of fraud (recall >= 0.80)
+target_recall = 0.80
+valid = recalls[:-1] >= target_recall
+best_idx = np.where(valid)[0][-1]  # highest threshold that still meets recall target
+best_threshold = float(thresholds[best_idx])
+
+print(f"Optimal threshold: {best_threshold:.4f}")
+print(f"Precision at threshold: {precisions[best_idx]:.4f}")
+print(f"Recall at threshold: {recalls[best_idx]:.4f}")
+
+# Export model + threshold together
+joblib.dump({'model': pipeline, 'threshold': best_threshold}, 'fraud_detection_pipeline.pkl')
+print(f"Model and threshold saved as fraud_detection_pipeline.pkl")
